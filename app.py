@@ -1,4 +1,4 @@
-"""이번 달 난방비 — 기능 1~2: 월간 도시가스 요금 예측 및 설정 온도 비교."""
+"""이번 달 난방비 — 기능 1~3: 월간 요금 예측, 설정 온도 비교 및 예산 맞춤 계획."""
 from pathlib import Path
 import math
 import joblib
@@ -68,6 +68,36 @@ def compare_temperatures(bundle, values, rate, fixed):
     print('과거 사용량과 외출 시 설정 온도는 동일하게 유지했습니다.')
 
 
+def budget_plan(bundle, values, rate, fixed):
+    # 사용자가 정한 온도 범위에서 1도 간격으로 예상 요금을 계산한다.
+    budget = number('이번 달 도시가스 요금 예산(원)', 0, 10000000)
+    low = number('희망 최저 실내 온도(℃)', 18, 28, True)
+    high = number('희망 최고 실내 온도(℃)', low, 28, True)
+    results = []
+    for temp in range(low, high + 1):
+        usage = predict(bundle, dict(values, home_temp=temp))
+        cost = usage * rate + fixed
+        results.append((temp, usage, cost))
+    print('\n=== 예산 맞춤형 난방 계획 ===')
+    print(f'예산: {budget:,.0f}원')
+    print('설정 온도 | 예상 사용량(㎥) | 예상 요금(원) | 예산 잔액(원)')
+    for temp, usage, cost in results:
+        print(f'{temp:5d}℃ | {usage:14.2f} | {cost:12,.0f} | {budget-cost:+,.0f}')
+    feasible = [r for r in results if r[2] <= budget]
+    if feasible:
+        # 예산을 충족하는 후보 중 현재 설정 온도에 가장 가까운 조건을 선택한다.
+        temp, usage, cost = min(feasible, key=lambda r: (abs(r[0]-values['home_temp']), r[2]))
+        print(f'예산 내 추천 후보: {temp}℃ / 예상 요금 {cost:,.0f}원')
+        print(f'예상 예산 잔액: {budget-cost:,.0f}원')
+    else:
+        temp, usage, cost = min(results, key=lambda r: r[2])
+        print('희망 온도 범위에서 예산을 충족하는 조건이 없습니다.')
+        print(f'최저 예상 요금 후보: {temp}℃ / {cost:,.0f}원')
+        print(f'예상 초과 금액: {cost-budget:,.0f}원')
+    print('추천은 모델의 추정치이며 실제 요금이나 절약 효과를 보장하지 않습니다.')
+    print('과거 사용량 및 외출 온도는 고정했습니다. 취사·온수 사용량도 포함될 수 있습니다.')
+
+
 def main():
     path = DATA / 'model_v2.joblib'
     if not path.exists():
@@ -75,16 +105,19 @@ def main():
         return
     bundle = joblib.load(path)
     while True:
-        print('\n=== 이번 달 난방비 ===\n1. 월간 도시가스 요금 예측\n2. 난방 설정 온도별 예상 요금 비교\n0. 종료')
+        print('\n=== 이번 달 난방비 ===\n1. 월간 도시가스 요금 예측\n2. 난방 설정 온도별 예상 요금 비교\n3. 예산 맞춤형 난방 계획\n0. 종료')
         menu = input('기능 선택: ').strip()
         if menu == '0':
             break
-        if menu not in ('1', '2'):
-            print('1, 2 또는 0을 입력하세요.')
+        if menu not in ('1', '2', '3'):
+            print('1, 2, 3 또는 0을 입력하세요.')
             continue
         values = collect(bundle)
         rate = number('고지서 기준 환산 사용요금 단가(원/㎥, 세금 포함)', 0, 100000)
         fixed = number('월 기본요금 등 고정비(원, 세금 포함)', 0, 1000000)
+        if menu == '3':
+            budget_plan(bundle, values, rate, fixed)
+            continue
         if menu == '2':
             compare_temperatures(bundle, values, rate, fixed)
             continue
