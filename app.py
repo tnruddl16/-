@@ -1,0 +1,79 @@
+"""이번 달 난방비 — 기능 1: 월간 도시가스 요금 예측."""
+from pathlib import Path
+import math
+import joblib
+import pandas as pd
+from train_v2 import add_features
+
+DATA = Path(__file__).resolve().parent / 'data'
+REGIONS = dict(zip([11,21,22,23,24,25,26,29,31,32,33,34,35,36,37,38,39], '서울 부산 대구 인천 광주 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주'.split()))
+HOUSING = dict(enumerate(['일반단독주택','다가구단독주택','영업겸용단독주택','연립주택','다세대주택','아파트','비거주용건물내주택','오피스텔','고시원및고시텔','기타'],1))
+WINDOW = {1:'이중창문',2:'단창'}
+
+
+def number(prompt, low, high, integer=False):
+    while True:
+        try:
+            n = float(input(prompt + ': '))
+            if math.isfinite(n) and low <= n <= high and (not integer or n.is_integer()):
+                return int(n) if integer else n
+        except ValueError:
+            pass
+        print(f'{low}~{high} 사이의 유효한 숫자를 입력하세요.')
+
+
+def choice(prompt, options):
+    print(prompt + ' — ' + ' / '.join(f'{k}: {v}' for k,v in options.items()))
+    while True:
+        try:
+            k = int(input('번호: '))
+            if k in options:
+                return k
+        except ValueError:
+            pass
+        print('목록에 있는 번호를 입력하세요.')
+
+
+def collect(bundle):
+    print('\n도시가스 주난방 가구 대상입니다. 지난 두 달 사용량은 고지서 기준입니다.')
+    months = bundle['supported_months']
+    return dict(month=choice('예측 대상 월', {m:f'{m}월' for m in months}),
+                region=choice('거주 지역', REGIONS), housing_type=choice('주택 유형', HOUSING),
+                built_year=number('준공 연도', 1800, 2023, True),
+                area=number('전용면적(㎡)', 1, 1000), people=number('가구원 수', 1, 30, True),
+                heated_rooms=number('난방하는 방 수', 0, 30, True), window_type=choice('창문 종류', WINDOW),
+                home_temp=number('재실 시 설정 온도(℃)', 0, 40), away_temp=number('외출 시 설정 온도(℃)', 0, 40),
+                lag1=number('지난달 도시가스 사용량(㎥)', 0, 100000), lag2=number('지지난달 도시가스 사용량(㎥)', 0, 100000))
+
+
+def predict(bundle, values):
+    frame = add_features(pd.DataFrame([values]))
+    return max(0.0, float(bundle['model'].predict(frame[bundle['features']])[0]))
+
+
+def main():
+    path = DATA / 'model_v2.joblib'
+    if not path.exists():
+        print('모델 파일이 없습니다. python train_v2.py를 먼저 실행하세요.')
+        return
+    bundle = joblib.load(path)
+    while True:
+        print('\n=== 이번 달 난방비 ===\n1. 월간 도시가스 요금 예측\n0. 종료')
+        menu = input('기능 선택: ').strip()
+        if menu == '0':
+            break
+        if menu != '1':
+            print('1 또는 0을 입력하세요.')
+            continue
+        values = collect(bundle)
+        rate = number('고지서 기준 환산 사용요금 단가(원/㎥, 세금 포함)', 0, 100000)
+        fixed = number('월 기본요금 등 고정비(원, 세금 포함)', 0, 1000000)
+        usage = predict(bundle, values)
+        print(f'예상 도시가스 사용량: {usage:.2f}㎥')
+        print(f'예상 도시가스 요금: {usage * rate + fixed:,.0f}원')
+        print('2023년 조사 기반 추정치입니다. 취사·온수 사용량도 포함될 수 있으며 실제 청구액과 다를 수 있습니다.')
+        print('학습 범위 밖의 주택이나 소비 패턴에서는 오차가 커질 수 있습니다.')
+
+
+if __name__ == '__main__':
+    main()
