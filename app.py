@@ -101,9 +101,13 @@ def budget_plan(bundle, values, rate, fixed):
 def main():
     path = DATA / 'model_v2.joblib'
     if not path.exists():
-        print('모델 파일이 없습니다. python train_v2.py를 먼저 실행하세요.')
+        path = DATA / 'model.joblib'
+    if not path.exists():
+        print('모델 파일이 없습니다. python train.py를 먼저 실행하세요.')
         return
-    bundle = joblib.load(path)
+    base_bundle = joblib.load(path)
+    advanced_path = DATA / 'model_v3.joblib'
+    advanced = joblib.load(advanced_path) if advanced_path.exists() else None
     while True:
         print('\n=== 이번 달 난방비 ===\n1. 월간 도시가스 요금 예측\n2. 난방 설정 온도별 예상 요금 비교\n3. 예산 맞춤형 난방 계획\n0. 종료')
         menu = input('기능 선택: ').strip()
@@ -112,7 +116,16 @@ def main():
         if menu not in ('1', '2', '3'):
             print('1, 2, 3 또는 0을 입력하세요.')
             continue
+        bundle = base_bundle
         values = collect(bundle)
+        if advanced is not None and values['month'] > 3:
+            print('추가 과거 사용량을 입력하면 확장 모델을 사용할 수 있습니다.')
+            if input('올해 1월부터 지난달까지 고지서가 모두 있습니까? (y/n): ').strip().lower() == 'y':
+                for lag in range(3, 12):
+                    month = values['month'] - lag
+                    values[f'lag{lag}'] = number(f'{month}월 도시가스 사용량(㎥)', 0, 100000) if month >= 1 else float('nan')
+                bundle = advanced
+        print('사용 모델:', bundle['name'])
         rate = number('고지서 기준 환산 사용요금 단가(원/㎥, 세금 포함)', 0, 100000)
         fixed = number('월 기본요금 등 고정비(원, 세금 포함)', 0, 1000000)
         if menu == '3':
