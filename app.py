@@ -1,4 +1,4 @@
-"""이번 달 난방비 — 기능 1: 월간 도시가스 요금 예측."""
+"""이번 달 난방비 — 기능 1~2: 월간 도시가스 요금 예측 및 설정 온도 비교."""
 from pathlib import Path
 import math
 import joblib
@@ -51,6 +51,23 @@ def predict(bundle, values):
     return max(0.0, float(bundle['model'].predict(frame[bundle['features']])[0]))
 
 
+def compare_temperatures(bundle, values, rate, fixed):
+    # 다른 입력은 고정하고 재실 시 설정 온도만 변경한다.
+    baseline = predict(bundle, values) * rate + fixed
+    print('\n=== 난방 설정 온도별 예상 요금 비교 ===')
+    print('설정 온도 | 예상 사용량(㎥) | 예상 요금(원) | 현재 대비 차이(원)')
+    for delta in (0, -1, -2, -3, 1):
+        temp = values['home_temp'] + delta
+        if not 18 <= temp <= 28 and delta != 0:
+            continue
+        scenario = dict(values, home_temp=temp)
+        usage = predict(bundle, scenario)
+        cost = usage * rate + fixed
+        print(f'{temp:5.1f}℃ | {usage:14.2f} | {cost:12,.0f} | {cost-baseline:+,.0f}')
+    print('다른 조건을 고정한 모델 예측값의 비교이며, 실제 절약 효과를 보장하지 않습니다.')
+    print('과거 사용량과 외출 시 설정 온도는 동일하게 유지했습니다.')
+
+
 def main():
     path = DATA / 'model_v2.joblib'
     if not path.exists():
@@ -58,16 +75,19 @@ def main():
         return
     bundle = joblib.load(path)
     while True:
-        print('\n=== 이번 달 난방비 ===\n1. 월간 도시가스 요금 예측\n0. 종료')
+        print('\n=== 이번 달 난방비 ===\n1. 월간 도시가스 요금 예측\n2. 난방 설정 온도별 예상 요금 비교\n0. 종료')
         menu = input('기능 선택: ').strip()
         if menu == '0':
             break
-        if menu != '1':
-            print('1 또는 0을 입력하세요.')
+        if menu not in ('1', '2'):
+            print('1, 2 또는 0을 입력하세요.')
             continue
         values = collect(bundle)
         rate = number('고지서 기준 환산 사용요금 단가(원/㎥, 세금 포함)', 0, 100000)
         fixed = number('월 기본요금 등 고정비(원, 세금 포함)', 0, 1000000)
+        if menu == '2':
+            compare_temperatures(bundle, values, rate, fixed)
+            continue
         usage = predict(bundle, values)
         print(f'예상 도시가스 사용량: {usage:.2f}㎥')
         print(f'예상 도시가스 요금: {usage * rate + fixed:,.0f}원')
